@@ -11,6 +11,9 @@ import Foundation
   #error("Unsupported platform.")
 #endif
 
+
+extension FlutterError: Error {}
+
 private func wrapResult(_ result: Any?) -> [Any?] {
   return [result]
 }
@@ -256,10 +259,6 @@ protocol ExecutorchApi {
   func getMemoryInfo() throws -> MemoryInfo
   /// Validate if file exists at path
   func validateFilePath(path: String) throws -> Bool
-  /// Clear conversation history
-  func clearContext() throws
-  /// Set system prompt for conversations
-  func setSystemPrompt(prompt: String) throws
 }
 
 /// Generated setup class from Pigeon to handle messages through the `binaryMessenger`.
@@ -376,36 +375,6 @@ class ExecutorchApiSetup {
       }
     } else {
       validateFilePathChannel.setMessageHandler(nil)
-    }
-    /// Clear conversation history
-    let clearContextChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.executorch_bridge_flutter.ExecutorchApi.clearContext", binaryMessenger: binaryMessenger, codec: codec)
-    if let api = api {
-      clearContextChannel.setMessageHandler { _, reply in
-        do {
-          try api.clearContext()
-          reply(wrapResult(nil))
-        } catch {
-          reply(wrapError(error))
-        }
-      }
-    } else {
-      clearContextChannel.setMessageHandler(nil)
-    }
-    /// Set system prompt for conversations
-    let setSystemPromptChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.executorch_bridge_flutter.ExecutorchApi.setSystemPrompt", binaryMessenger: binaryMessenger, codec: codec)
-    if let api = api {
-      setSystemPromptChannel.setMessageHandler { message, reply in
-        let args = message as! [Any?]
-        let promptArg = args[0] as! String
-        do {
-          try api.setSystemPrompt(prompt: promptArg)
-          reply(wrapResult(nil))
-        } catch {
-          reply(wrapError(error))
-        }
-      }
-    } else {
-      setSystemPromptChannel.setMessageHandler(nil)
     }
   }
 }

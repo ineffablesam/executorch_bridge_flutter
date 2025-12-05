@@ -263,10 +263,6 @@ interface ExecutorchApi {
   fun getMemoryInfo(): MemoryInfo
   /** Validate if file exists at path */
   fun validateFilePath(path: String): Boolean
-  /** Clear conversation history */
-  fun clearContext()
-  /** Set system prompt for conversations */
-  fun setSystemPrompt(prompt: String)
 
   companion object {
     /** The codec used by ExecutorchApi. */
@@ -392,42 +388,6 @@ interface ExecutorchApi {
             var wrapped: List<Any?>
             try {
               wrapped = listOf<Any?>(api.validateFilePath(pathArg))
-            } catch (exception: Throwable) {
-              wrapped = wrapError(exception)
-            }
-            reply.reply(wrapped)
-          }
-        } else {
-          channel.setMessageHandler(null)
-        }
-      }
-      run {
-        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.executorch_bridge_flutter.ExecutorchApi.clearContext", codec)
-        if (api != null) {
-          channel.setMessageHandler { _, reply ->
-            var wrapped: List<Any?>
-            try {
-              api.clearContext()
-              wrapped = listOf<Any?>(null)
-            } catch (exception: Throwable) {
-              wrapped = wrapError(exception)
-            }
-            reply.reply(wrapped)
-          }
-        } else {
-          channel.setMessageHandler(null)
-        }
-      }
-      run {
-        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.executorch_bridge_flutter.ExecutorchApi.setSystemPrompt", codec)
-        if (api != null) {
-          channel.setMessageHandler { message, reply ->
-            val args = message as List<Any?>
-            val promptArg = args[0] as String
-            var wrapped: List<Any?>
-            try {
-              api.setSystemPrompt(promptArg)
-              wrapped = listOf<Any?>(null)
             } catch (exception: Throwable) {
               wrapped = wrapError(exception)
             }

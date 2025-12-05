@@ -1,6 +1,6 @@
 Pod::Spec.new do |s|
   s.name             = 'executorch_bridge_flutter'
-  s.version          = '0.1.2'
+  s.version          = '0.0.1'
   s.summary          = 'Flutter bridge for ExecuTorch on-device AI runtime.'
   s.description      = <<-DESC
 Flutter bridge for ExecuTorch on-device AI runtime.

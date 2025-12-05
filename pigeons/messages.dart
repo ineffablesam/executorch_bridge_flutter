@@ -72,13 +72,6 @@ abstract class ExecutorchApi {
 
   /// Validate if file exists at path
   bool validateFilePath(String path);
-
-  // ✅ NEW: Context management methods
-  /// Clear conversation history
-  void clearContext();
-
-  /// Set system prompt for conversations
-  void setSystemPrompt(String prompt);
 }
 
 /// Flutter interface for receiving callbacks from platform

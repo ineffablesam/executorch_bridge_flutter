@@ -424,52 +424,6 @@ class ExecutorchApi {
       return (__pigeon_replyList[0] as bool?)!;
     }
   }
-
-  /// Clear conversation history
-  Future<void> clearContext() async {
-    const String __pigeon_channelName = 'dev.flutter.pigeon.executorch_bridge_flutter.ExecutorchApi.clearContext';
-    final BasicMessageChannel<Object?> __pigeon_channel = BasicMessageChannel<Object?>(
-      __pigeon_channelName,
-      pigeonChannelCodec,
-      binaryMessenger: __pigeon_binaryMessenger,
-    );
-    final List<Object?>? __pigeon_replyList =
-        await __pigeon_channel.send(null) as List<Object?>?;
-    if (__pigeon_replyList == null) {
-      throw _createConnectionError(__pigeon_channelName);
-    } else if (__pigeon_replyList.length > 1) {
-      throw PlatformException(
-        code: __pigeon_replyList[0]! as String,
-        message: __pigeon_replyList[1] as String?,
-        details: __pigeon_replyList[2],
-      );
-    } else {
-      return;
-    }
-  }
-
-  /// Set system prompt for conversations
-  Future<void> setSystemPrompt(String prompt) async {
-    const String __pigeon_channelName = 'dev.flutter.pigeon.executorch_bridge_flutter.ExecutorchApi.setSystemPrompt';
-    final BasicMessageChannel<Object?> __pigeon_channel = BasicMessageChannel<Object?>(
-      __pigeon_channelName,
-      pigeonChannelCodec,
-      binaryMessenger: __pigeon_binaryMessenger,
-    );
-    final List<Object?>? __pigeon_replyList =
-        await __pigeon_channel.send(<Object?>[prompt]) as List<Object?>?;
-    if (__pigeon_replyList == null) {
-      throw _createConnectionError(__pigeon_channelName);
-    } else if (__pigeon_replyList.length > 1) {
-      throw PlatformException(
-        code: __pigeon_replyList[0]! as String,
-        message: __pigeon_replyList[1] as String?,
-        details: __pigeon_replyList[2],
-      );
-    } else {
-      return;
-    }
-  }
 }
 
 class _ExecutorchFlutterApiCodec extends StandardMessageCodec {

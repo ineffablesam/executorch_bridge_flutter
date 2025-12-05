@@ -6,6 +6,3 @@
 ## 0.1.1
 - Fixed iOS Installation Issues
 - Updated README
-
-## 0.1.2
-- Fixed iOS Installation Issues

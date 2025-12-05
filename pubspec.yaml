@@ -1,6 +1,6 @@
 name: executorch_bridge_flutter
 description: A Flutter plugin providing ExecuTorch LLM capabilities for iOS and Android with type-safe platform channels.
-version: 0.1.2
+version: 0.1.1
 homepage: https://github.com/ineffablesam/executorch_bridge_flutter
 
 environment:
@@ -26,7 +26,3 @@ flutter:
         pluginClass: ExecutorchBridgeFlutterPlugin
       ios:
         pluginClass: ExecutorchBridgeFlutterPlugin
-        swiftPackage:
-          name: ExecuTorch
-          url: https://github.com/pytorch/executorch.git
-          version: swiftpm-1.0.1

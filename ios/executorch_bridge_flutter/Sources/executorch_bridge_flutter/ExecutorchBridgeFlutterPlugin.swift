@@ -1,13 +1,16 @@
 //
 //  ExecutorchBridgeFlutterPlugin.swift
-//  Runner (Flutter Bridge) - With Context Management
+//  Runner (Flutter Bridge)
+//
 //
 import Flutter
 import UIKit
 import ExecuTorchLLM
 
+
+
 @objc public class ExecutorchBridgeFlutterPlugin: NSObject, FlutterPlugin, ExecutorchApi {
-    // MARK: - Runner Holder
+    // MARK: - Runner Holder (matches SwiftUI app pattern)
     private class RunnerHolder {
         var textRunner: TextRunner?
         var multimodalRunner: MultimodalRunner?
@@ -30,20 +33,13 @@ import ExecuTorchLLM
     private var shouldStopGenerating = false
     private var isGenerating = false
 
+    private var conversationHistory: [String] = []
+
     // Store model config
     private var currentModelPath: String?
     private var currentTokenizerPath: String?
     private var currentModelType: ModelType?
     private var lastPreloadedKey: String?
-
-    // CONTEXT MANAGEMENT - NEW
-    private var conversationHistory: [Message] = []
-    private var systemPrompt: String?
-
-    struct Message {
-        let role: String  // "user" or "assistant"
-        let content: String
-    }
 
     @objc public static func register(with registrar: FlutterPluginRegistrar) {
         let messenger = registrar.messenger()
@@ -84,6 +80,42 @@ import ExecuTorchLLM
             print("Unknown model type in path: \(path).")
             return .llama
         }
+    }
+
+    // MARK: - File Path Debugging
+
+    private func debugFileInfo(_ path: String, label: String) {
+        let fileManager = FileManager.default
+        let exists = fileManager.fileExists(atPath: path)
+        print("=== \(label) DEBUG ===")
+        print("Path: \(path)")
+        print("Exists: \(exists)")
+
+        if exists {
+            do {
+                let attributes = try fileManager.attributesOfItem(atPath: path)
+                let fileSize = attributes[.size] as? UInt64 ?? 0
+                print("File size: \(fileSize) bytes")
+
+                // Read first few bytes to check file type
+                if let fileHandle = FileHandle(forReadingAtPath: path) {
+                    let data = fileHandle.readData(ofLength: 4)
+                    fileHandle.closeFile()
+
+                    let hexString = data.map { String(format: "%02X", $0) }.joined()
+                    print("First 4 bytes (hex): \(hexString)")
+
+                    if let string = String(data: data, encoding: .utf8) {
+                        print("First 4 bytes (UTF-8): '\(string)'")
+                    } else {
+                        print("First 4 bytes: Not UTF-8 (likely binary)")
+                    }
+                }
+            } catch {
+                print("Error reading file attributes: \(error)")
+            }
+        }
+        print("=================")
     }
 
     // MARK: - ExecutorchApi Implementation
@@ -130,17 +162,15 @@ import ExecuTorchLLM
                 print("Detected model type: \(modelType)")
                 print("Needs reload: \(needsReload)")
 
-                // Only clear if paths changed
+                // CRITICAL: Only clear and recreate if paths changed
                 if needsReload {
-                    print("🔄 Paths changed, clearing runners and context")
+                    print("🔄 Paths changed, clearing runners")
                     self.runnerHolder.clear()
-                    self.conversationHistory.removeAll()  // Clear context on model change
-                    self.systemPrompt = nil
                 } else {
                     print("♻️ Reusing existing runner")
                 }
 
-                // Create appropriate runner
+                // Create appropriate runner (reuse pattern from SwiftUI)
                 switch modelType {
                 case .llama:
                     if self.runnerHolder.textRunner == nil {
@@ -164,10 +194,14 @@ import ExecuTorchLLM
                             tokenizerPath: tokenizerPath,
                             specialTokens: specialTokens
                         )
+                        print("TextRunner created, will load on first generation")
+                    } else {
+                        print("TextRunner already exists, reusing")
                     }
 
                 case .qwen3, .phi4, .smollm3:
                     if self.runnerHolder.textRunner == nil {
+                        print("Creating TextRunner for \(modelType)")
                         self.runnerHolder.textRunner = TextRunner(
                             modelPath: modelPath,
                             tokenizerPath: tokenizerPath
@@ -176,6 +210,7 @@ import ExecuTorchLLM
 
                 case .llava, .gemma3, .voxtral:
                     if self.runnerHolder.multimodalRunner == nil {
+                        print("Creating MultimodalRunner for \(modelType)")
                         self.runnerHolder.multimodalRunner = MultimodalRunner(
                             modelPath: modelPath,
                             tokenizerPath: tokenizerPath
@@ -280,9 +315,15 @@ import ExecuTorchLLM
 
             } catch let error as NSError {
                 let dur = Date().timeIntervalSince(start)
+                print("❌ Load threw error after \(String(format: "%.2f", dur))s")
+                print("Error code: \(error.code)")
 
+                // CRITICAL FIX: For error code 32 (tokenizer issue),
+                // treat as success and try generation anyway (matches SwiftUI behavior)
                 if error.code == 32 {
                     print("⚠️ Tokenizer error code 32 - IGNORING and treating as loaded")
+                    print("⚠️ This matches SwiftUI app behavior where generation works despite error")
+                    // Return TRUE even though load() threw
                     return true
                 }
 
@@ -307,7 +348,10 @@ import ExecuTorchLLM
                 return true
 
             } catch let error as NSError {
-                if error.code == 32 {
+                let dur = Date().timeIntervalSince(start)
+                print("❌ Load threw error after \(String(format: "%.2f", dur))s")
+
+                if (error as NSError).code == 32 {
                     print("⚠️ Tokenizer error code 32 - IGNORING and treating as loaded")
                     return true
                 }
@@ -335,164 +379,10 @@ import ExecuTorchLLM
             self.currentTokenizerPath = nil
             self.currentModelType = nil
             self.lastPreloadedKey = nil
-            self.conversationHistory.removeAll()  // Clear context
-            self.systemPrompt = nil
         }
     }
 
-    // MARK: - Context Management (NEW)
-
-    /// Clear conversation history (add this to your Pigeon API)
-    func clearContext() throws {
-        conversationHistory.removeAll()
-        systemPrompt = nil
-        print("🗑️ Context cleared. History count: 0")
-    }
-
-    /// Set system prompt (add this to your Pigeon API)
-    func setSystemPrompt(prompt: String) throws {
-        systemPrompt = prompt
-        print("📝 System prompt set: \(prompt.prefix(50))...")
-    }
-
-    /// Build full prompt with conversation history
-    private func buildPromptWithHistory(userMessage: String) -> String {
-        guard let modelType = currentModelType else {
-            return userMessage
-        }
-
-        // Add new user message to history
-        conversationHistory.append(Message(role: "user", content: userMessage))
-
-        print("💬 Building prompt with \(conversationHistory.count) messages")
-
-        // Build formatted prompt based on model type
-        switch modelType {
-        case .llama:
-            return buildLlamaPrompt()
-        case .qwen3, .smollm3:
-            return buildChatMLPrompt()
-        case .phi4:
-            return buildPhi4Prompt()
-        case .gemma3:
-            return buildGemma3Prompt()
-        case .llava:
-            return buildLlavaPrompt()
-        case .voxtral:
-            return buildVoxtralPrompt()
-        }
-    }
-
-    private func buildLlamaPrompt() -> String {
-        var prompt = "<|begin_of_text|>"
-
-        // Add system prompt if exists
-        if let sys = systemPrompt {
-            prompt += "<|start_header_id|>system<|end_header_id|>\n\n\(sys)<|eot_id|>"
-        }
-
-        // Add conversation history
-        for msg in conversationHistory {
-            if msg.role == "user" {
-                prompt += "<|start_header_id|>user<|end_header_id|>\n\n\(msg.content)<|eot_id|>"
-            } else {
-                prompt += "<|start_header_id|>assistant<|end_header_id|>\n\n\(msg.content)<|eot_id|>"
-            }
-        }
-
-        // Add assistant prefix for response
-        prompt += "<|start_header_id|>assistant<|end_header_id|>\n\n"
-
-        return prompt
-    }
-
-    private func buildChatMLPrompt() -> String {
-        var prompt = ""
-
-        // Add system prompt if exists
-        if let sys = systemPrompt {
-            prompt += "<|im_start|>system\n\(sys)<|im_end|>\n"
-        }
-
-        // Add conversation history
-        for msg in conversationHistory {
-            prompt += "<|im_start|>\(msg.role)\n\(msg.content)<|im_end|>\n"
-        }
-
-        // Add assistant prefix
-        prompt += "<|im_start|>assistant\n"
-
-        return prompt
-    }
-
-    private func buildPhi4Prompt() -> String {
-        var prompt = ""
-
-        // Add system prompt if exists
-        if let sys = systemPrompt {
-            prompt += "<|system|>\n\(sys)<|end|>\n"
-        }
-
-        // Add conversation history
-        for msg in conversationHistory {
-            if msg.role == "user" {
-                prompt += "<|user|>\n\(msg.content)<|end|>\n"
-            } else {
-                prompt += "<|assistant|>\n\(msg.content)<|end|>\n"
-            }
-        }
-
-        // Add assistant prefix
-        prompt += "<|assistant|>\n"
-
-        return prompt
-    }
-
-    private func buildGemma3Prompt() -> String {
-        var prompt = "<bos>"
-
-        // Add conversation history
-        for msg in conversationHistory {
-            if msg.role == "user" {
-                prompt += "<start_of_turn>user\n\(msg.content)<end_of_turn>\n"
-            } else {
-                prompt += "<start_of_turn>model\n\(msg.content)<end_of_turn>\n"
-            }
-        }
-
-        // Add assistant prefix
-        prompt += "<start_of_turn>model\n"
-
-        return prompt
-    }
-
-    private func buildLlavaPrompt() -> String {
-        // Llava typically uses simpler format
-        var prompt = ""
-
-        if let sys = systemPrompt {
-            prompt += "\(sys)\n\n"
-        }
-
-        for msg in conversationHistory {
-            if msg.role == "user" {
-                prompt += "USER: \(msg.content)\n"
-            } else {
-                prompt += "ASSISTANT: \(msg.content)\n"
-            }
-        }
-
-        prompt += "ASSISTANT: "
-
-        return prompt
-    }
-
-    private func buildVoxtralPrompt() -> String {
-        // Similar to Llama format
-        return buildLlamaPrompt()
-    }
-
-    // MARK: - Text generation (MODIFIED)
+    // MARK: - Text generation
 
     func generateText(prompt: String, config: GenerationConfig, completion: @escaping (Result<ModelResponse, Error>) -> Void) {
         runnerQueue.async { [weak self] in
@@ -512,10 +402,12 @@ import ExecuTorchLLM
                 return
             }
 
-            // Load model if needed
+            // Try to load if not ready
             let loadSuccess = self.loadModelIfNeededSync(reportToUI: true)
+
             if !loadSuccess {
                 print("❌ Load returned false, but attempting generation anyway...")
+                // DON'T RETURN - try generation anyway!
             }
 
             let sequenceLength = (modelType == .llava || modelType == .gemma3 || modelType == .voxtral) ? 768 : ((modelType == .llama || modelType == .phi4) ? 128 : 768)
@@ -526,11 +418,11 @@ import ExecuTorchLLM
                 generationConfig.maximumNewTokens = Int(maxTokens)
             }
 
-            // Build prompt with conversation history
-            let formatted = self.buildPromptWithHistory(userMessage: prompt)
+            let formatted = self.formattedPromptWithHistory(for: modelType, newPrompt: prompt)
 
-            print("📋 Full prompt with history:")
-            print(formatted.prefix(500))  // Print first 500 chars for debugging
+
+            print("🚀 Attempting generation...")
+            print("Runner loaded status: \(self.runnerHolder.textRunner?.isLoaded() ?? false)")
 
             var tokens: [String] = []
             var tokenCount = 0
@@ -543,6 +435,8 @@ import ExecuTorchLLM
                                 userInfo: [NSLocalizedDescriptionKey: "No runner available"])
                 }
 
+                // CRITICAL: Try generation regardless of isLoaded() status
+                // The SwiftUI app does this successfully
                 print("📡 Calling runner.generate()...")
 
                 try runner.generate(formatted, generationConfig) { [weak self] token in
@@ -552,6 +446,8 @@ import ExecuTorchLLM
                         runner.stop()
                         return
                     }
+
+                    print("📨 Token received: '\(token)'")
 
                     // Filter out prompt echo and stop tokens
                     if token != formatted && !self.isStopToken(token, for: modelType) {
@@ -601,10 +497,6 @@ import ExecuTorchLLM
 
                 print("✅ Generation completed. Total tokens: \(tokenCount)")
 
-                // Add assistant response to history
-                self.conversationHistory.append(Message(role: "assistant", content: fullText))
-                print("💾 Context saved. Total messages: \(self.conversationHistory.count)")
-
                 self.mainQueue.async {
                     self.flutterApi?.onGenerationComplete(fullText: fullText, totalTokens: Int64(tokenCount)) { _ in }
                 }
@@ -614,7 +506,14 @@ import ExecuTorchLLM
             } catch let error as NSError {
                 print("💥 Generation error:")
                 print("   Code: \(error.code)")
+                print("   Domain: \(error.domain)")
                 print("   Description: \(error.localizedDescription)")
+
+                // Check if it's the same tokenizer error during generation
+                if error.code == 32 {
+                    print("⚠️ This is error code 32 during generation")
+                    print("⚠️ SwiftUI app somehow bypasses this - investigating...")
+                }
 
                 self.mainQueue.async {
                     self.flutterApi?.onError(error: error.localizedDescription) { _ in }
@@ -624,8 +523,7 @@ import ExecuTorchLLM
             }
 
             self.isGenerating = false
-            // DON'T RESET - this preserves context!
-            // self.runnerHolder.textRunner?.reset()  // ❌ REMOVED
+//             self.runnerHolder.textRunner?.reset()
         }
     }
 
@@ -646,6 +544,7 @@ import ExecuTorchLLM
 
     func validateFilePath(path: String) throws -> Bool {
         let exists = FileManager.default.fileExists(atPath: path)
+        print("Validating file path: \(path) - exists: \(exists)")
         return exists
     }
 
@@ -670,6 +569,41 @@ import ExecuTorchLLM
     }
 
     // MARK: - Helper methods
+private func formattedPromptWithHistory(for modelType: ModelType, newPrompt: String) -> String {
+    // Append the new prompt to history
+    conversationHistory.append(newPrompt)
+
+    // Keep only the last 20 prompts
+    if conversationHistory.count > 20 {
+        conversationHistory.removeFirst()
+    }
+
+    // Combine history into a single prompt
+    let historyText = conversationHistory.joined(separator: "\n")
+
+    // Format using existing model-specific template
+    return formattedPrompt(for: modelType, rawPrompt: historyText)
+}
+
+    private func formattedPrompt(for modelType: ModelType, rawPrompt text: String) -> String {
+        switch modelType {
+        case .gemma3:
+            return String(format: Constants.gemma3PromptTemplate, text)
+        case .llama:
+            return String(format: Constants.llama3PromptTemplate, text)
+        case .llava:
+            return String(format: Constants.llavaPromptTemplate, text)
+        case .phi4:
+            return String(format: Constants.phi4PromptTemplate, text)
+        case .qwen3:
+            let basePrompt = String(format: Constants.qwen3PromptTemplate, text)
+            return basePrompt
+        case .smollm3:
+            return String(format: Constants.smolLm3PromptTemplate, text)
+        case .voxtral:
+            return String(format: Constants.voxtralPromptTemplate, text)
+        }
+    }
 
     private func isStopToken(_ token: String, for modelType: ModelType) -> Bool {
         switch modelType {
